@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         chamar automatico
 // @namespace    http://tampermonkey.net/
-// @version      12.11.0
-// @description  V12.11.0: telefone corrigido (0/55/9); se a Tallos recusar o número, tenta o próximo telefone diferente (bilhete, depois outras reservas do cliente na pesquisa, da mais próxima) e por último pede para colar; sem alerts (tudo no painel). V12.10.0: contato salvo como "LOCALIZADOR Nome" e template novo "Status da transação" (localizador no texto, botões Solicitar suporte / Não preciso de suporte). V12.9.1: texto novo do template de falha de transação (pagamento não aprovado). V12.9.0: passageiro IDOSO 100%, JOVEM 100% ou PASSE LIVRE -> fecha a aba direto (sem pesquisa e sem fila). V12.8.1: pesquisa sem acentos, corta no Ç/crase e só compara reservas do mesmo cliente. V12.8.0: envio corrigido (líder entre abas da Tallos, sem iframes, espera ciente do estado do pedido). Tudo em um — pesquisa automática do cliente e envio para a fila com o template "1" (falha de transação, @SALDACAO). "Não emitido" -> fila e fecha; "Emitido"/"Devolvido" -> fecha; parou no /start -> fecha. Erro em etapa tenta 2x. Ponte por eventos (aba Tallos em 2º plano), trava entre abas, CPF só do cupom, 401 centralizado.
+// @version      12.11.2
+// @description  V12.11.2: template 3011 com saudação e localizador trocados de propósito (o cadastro da Tallos está invertido em relação ao WhatsApp). V12.11.0: template "3011" (Status da transação) com o localizador do bilhete no {{2}}. V12.10.0: @LOCALIZADOR / @CODIGO nas mensagens digitadas na Tallos viram o localizador (code) do contato na hora do envio. V12.9.0: passageiro IDOSO 100%, JOVEM 100% ou PASSE LIVRE -> fecha a aba direto (sem pesquisa e sem fila). V12.8.1: pesquisa sem acentos, corta no Ç/crase e só compara reservas do mesmo cliente. V12.8.0: envio corrigido (líder entre abas da Tallos, sem iframes, espera ciente do estado do pedido). Tudo em um — pesquisa automática do cliente e envio para a fila com o template "1" (falha de transação, @SALDACAO). "Não emitido" -> fila e fecha; "Emitido"/"Devolvido" -> fecha; parou no /start -> fecha. Erro em etapa tenta 2x. Ponte por eventos (aba Tallos em 2º plano), trava entre abas, CPF só do cupom, 401 centralizado.
 // @match        https://prod-guanabara-frontoffice-smartbus.smarttravelit.com/*
 // @match        https://app.tallos.com.br/*
 // @run-at       document-start
@@ -106,40 +106,37 @@
         'Uelisson Torres'
     ]);
 
-    // Template "Status da transação" (V12.10).
-    // {{1}} = saudação (@SALDACAO -> "Boa tarde"), {{2}} = localizador da reserva.
-    // ATENÇÃO: se na Tallos este for um template NOVO (e não o "1" editado),
-    // troque id / idSync / nameSync pelos valores do payload de um envio manual.
+    // Template capturado do payload real da Tallos (envio manual, 201 Created).
+    // Template "3011" — Status da transação (capturado de um envio real pela Tallos, 201 Created).
+    // ATENÇÃO: o cadastro deste template na Tallos está com as posições trocadas
+    // em relação ao WhatsApp (Meta). Na Tallos: "Olá {{1}}, {{3}}" ... "Localizador: {{2}}".
+    // Testado (12.11.0 e 12.11.1): o que estava no lugar do Localizador na Tallos
+    // chegava depois do "Olá" no celular. Por isso aqui os valores vão TROCADOS de
+    // propósito: localizador no lugar da saudação e saudação no lugar do localizador.
+    // Na tela da Tallos a prévia aparece trocada; no celular do cliente fica certo.
+    // Se a Tallos corrigir o cadastro do template, desfazer esta troca.
     const TEMPLATE = Object.freeze({
         label: 'Status da transação',
-        id: '6ac3e3f24ae77a1e2baa1706',
-        idSync: '19417305-7565-404d-8e8b-ae465b4abb9c',
-        nameSync: '1',
+        id: '6b0d98a203bb854b45c128cf',
+        idSync: '7918c4d3-f310-4ae0-8a43-eeaf3ad2b546',
+        nameSync: '3011',
         type: 'buttons',
-        header: 'Guanabara | Status da transação',
-        footer: 'Suporte Online | Grupo Guanabara',
-        body: localizador =>
-            'Olá, @SALDACAO\n\n' +
-            'Segue a atualização referente à sua transação realizada pelo site ou app Guanabara.\n\n' +
-            `Localizador: ${localizador}\n` +
-            'Status do pagamento: Não aprovado.\n\n' +
-            'Em caso de dúvidas sobre essa transação, utilize nosso canal de suporte.',
+        preview: 'Guanabara | Status da transação\nOlá @CLIENTE, @LOCALIZADOR\nSegue a atualização referente à sua transação realizada pelo site ou app Guanabara.\n\nLocalizador: @SALDACAO\nStatus do pagamento: Não aprovado.\n\nEm caso de dúvidas sobre essa transação, utilize nosso canal de suporte.\nSuporte Online | Grupo Guanabara | [Solicitar suporte] | [Não preciso de suporte]',
+        params: [
+            { match: '{{1}}', type: 'BUTTONS', BUTTONS: '@CLIENTE', visible: true },
+            { match: '{{3}}', type: 'BUTTONS', BUTTONS: '@LOCALIZADOR', visible: true },
+            { match: '{{2}}', type: 'BUTTONS', BUTTONS: '@SALDACAO', visible: true }
+        ],
         buttons: [
             { type: 'QUICK_REPLY', text: 'Solicitar suporte' },
             { type: 'QUICK_REPLY', text: 'Não preciso de suporte' }
         ]
     });
 
-    function templatePreview(localizador) {
-        const botoes = TEMPLATE.buttons.map(b => `[${b.text}]`).join(' | ');
-        return `${TEMPLATE.header}\n${TEMPLATE.body(localizador)}\n${TEMPLATE.footer} | ${botoes}`;
-    }
-
-    function templateParams(localizador) {
-        return [
-            { match: '{{1}}', type: 'BUTTONS', BUTTONS: '@SALDACAO', visible: true },
-            { match: '{{2}}', type: 'BUTTONS', BUTTONS: String(localizador), visible: true }
-        ];
+    // Localizador "de verdade" para ir no template (não aceita o 'Desconhecido' da captura).
+    function localizadorParaTemplate(valor) {
+        const loc = String(valor || '').trim().toUpperCase();
+        return loc && loc !== 'DESCONHECIDO' && /^[A-Z0-9]{4,12}$/.test(loc) ? loc : '';
     }
 
     let fluxoEmAndamento = false;
@@ -249,14 +246,35 @@
             if (!w?.fetch || w.fetch.__cadastroTallosV11) return;
             const original = w.fetch;
             const wrapped = async function(...args) {
+                let url = '';
                 try {
                     const input = args[0];
                     const init = args[1] || {};
+                    url = String(typeof input === 'string' ? input : (input?.url || input || ''));
                     let auth = extrairAuthorization(init.headers);
                     if (!auth && input?.headers) auth = extrairAuthorization(input.headers);
                     if (auth) salvarSessaoTallos(auth, 'fetch');
+
+                    // @LOCALIZADOR / @CODIGO -> code do contato.
+                    const method = String(init.method || input?.method || 'GET').toUpperCase();
+                    if (method === 'POST' && typeof init.body === 'string') {
+                        const troca = trocarVariaveisLocalizador(url, init.body);
+                        if (troca?.faltou) {
+                            avisarSemLocalizador(troca);
+                            throw new TypeError('LOCALIZADOR_DO_CONTATO_NAO_ENCONTRADO');
+                        }
+                        if (troca) args[1] = { ...init, body: troca.body };
+                    }
+                } catch (error) {
+                    if (error?.message === 'LOCALIZADOR_DO_CONTATO_NAO_ENCONTRADO') throw error;
+                }
+                const response = await original.apply(this, args);
+                try {
+                    if (/api\.tallos\.com\.br/i.test(url)) {
+                        response.clone().text().then(colherCodigosDoTexto).catch(() => {});
+                    }
                 } catch {}
-                return original.apply(this, args);
+                return response;
             };
             wrapped.__cadastroTallosV11 = true;
             w.fetch = wrapped;
@@ -277,6 +295,190 @@
                 return originalSet.call(this, name, value);
             };
             proto.__cadastroTallosV11 = true;
+        } catch {}
+    }
+
+    // =========================================================
+    // @LOCALIZADOR / @CODIGO NAS MENSAGENS (aba da Tallos)
+    // As variáveis da Tallos não leem o campo "Código" (code) do contato.
+    // Aqui o script troca @LOCALIZADOR / @CODIGO pelo code do contato
+    // na hora do envio. O code vem das próprias respostas da Tallos
+    // (lista de conversas/filas) e do cadastro feito pelo SmartBus.
+    // =========================================================
+    const KEY_CODIGOS_CONTATO = 'cadastro_tallos_v1210_codigos';
+    const VALIDADE_CODIGO_MS = 3 * 24 * 60 * 60 * 1000;
+    const MAX_CODIGOS = 3000;
+    const RE_VAR_LOCALIZADOR = /@(?:localizador|c[oó]digo)(?![A-Za-z0-9_À-ÿ])/gi;
+    const RE_URL_ENVIO_MENSAGEM = /\/messages\/[^?#]*send/i;
+    const codigosJaGravados = new Map();
+
+    function temVariavelLocalizador(texto) {
+        RE_VAR_LOCALIZADOR.lastIndex = 0;
+        const tem = RE_VAR_LOCALIZADOR.test(String(texto || ''));
+        RE_VAR_LOCALIZADOR.lastIndex = 0;
+        return tem;
+    }
+
+    function lerCodigosContato() {
+        const store = GM_getValue(KEY_CODIGOS_CONTATO, {});
+        return store && typeof store === 'object' ? store : {};
+    }
+
+    // pares = [[customerId, code], ...]
+    function guardarCodigosContato(pares) {
+        const novos = pares.filter(([id, code]) => codigosJaGravados.get(id) !== code);
+        if (!novos.length) return;
+        try {
+            const agora = Date.now();
+            const store = lerCodigosContato();
+            for (const [id, code] of novos) {
+                store[id] = { code, at: agora };
+                codigosJaGravados.set(id, code);
+            }
+            const chaves = Object.keys(store)
+                .filter(k => agora - Number(store[k]?.at || 0) < VALIDADE_CODIGO_MS)
+                .sort((a, b) => Number(store[b].at) - Number(store[a].at))
+                .slice(0, MAX_CODIGOS);
+            const limpo = {};
+            for (const k of chaves) limpo[k] = store[k];
+            GM_setValue(KEY_CODIGOS_CONTATO, limpo);
+        } catch {}
+    }
+
+    function codigoDoContato(customerId) {
+        const item = lerCodigosContato()[String(customerId || '')];
+        if (item && typeof item.code === 'string') return item.code.trim();
+        return null; // null = desconhecido • '' = contato sem código
+    }
+
+    // Procura contatos ({ _id, code, cel_phone/full_name }) em qualquer resposta da Tallos.
+    function colherCodigos(json) {
+        if (!json || typeof json !== 'object') return;
+        const pares = [];
+        const vistos = new Set();
+        let passos = 0;
+        const visitar = (valor, profundidade) => {
+            if (!valor || typeof valor !== 'object' || profundidade > 8 || vistos.has(valor)) return;
+            if (++passos > 50000) return;
+            vistos.add(valor);
+            if (Array.isArray(valor)) {
+                for (const item of valor) visitar(item, profundidade + 1);
+                return;
+            }
+            const id = String(valor._id || valor.id || '');
+            if (
+                /^[a-f0-9]{24}$/i.test(id) &&
+                typeof valor.code === 'string' &&
+                ('cel_phone' in valor || 'full_name' in valor)
+            ) {
+                pares.push([id, valor.code.trim()]);
+            }
+            for (const chave in valor) visitar(valor[chave], profundidade + 1);
+        };
+        visitar(json, 0);
+        guardarCodigosContato(pares);
+    }
+
+    function colherCodigosDoTexto(texto) {
+        if (typeof texto !== 'string' || texto.length > 3000000 || !texto.includes('"code"')) return;
+        colherCodigos(parseJSON(texto));
+    }
+
+    function trocarEmTodasAsStrings(valor, fn) {
+        if (typeof valor === 'string') return fn(valor);
+        if (Array.isArray(valor)) return valor.map(item => trocarEmTodasAsStrings(item, fn));
+        if (valor && typeof valor === 'object') {
+            const novo = {};
+            for (const chave of Object.keys(valor)) novo[chave] = trocarEmTodasAsStrings(valor[chave], fn);
+            return novo;
+        }
+        return valor;
+    }
+
+    // Devolve null (nada a fazer), { body } (corpo trocado) ou { faltou: true, customerId }.
+    function trocarVariaveisLocalizador(url, bodyText) {
+        if (typeof bodyText !== 'string' || !temVariavelLocalizador(bodyText)) return null;
+        if (!/api\.tallos\.com\.br/i.test(String(url || ''))) return null;
+
+        if (!RE_URL_ENVIO_MENSAGEM.test(String(url))) {
+            console.warn('[Tallos V12.10] @LOCALIZADOR em uma requisição que não é envio de mensagem (não trocado):', url);
+            return null;
+        }
+
+        const json = parseJSON(bodyText);
+        const customerId =
+            (String(url).match(/\/customers?\/([a-f0-9]{24})/i) || [])[1] ||
+            String(json?.customer?._id || json?.customer?.id || json?.customer || json?.customerId || '');
+
+        const code = /^[a-f0-9]{24}$/i.test(customerId) ? codigoDoContato(customerId) : null;
+        if (!code) return { faltou: true, customerId, vazio: code === '' };
+
+        const trocar = texto => String(texto).replace(RE_VAR_LOCALIZADOR, code);
+        const body = json ? JSON.stringify(trocarEmTodasAsStrings(json, trocar)) : trocar(bodyText);
+        console.info(`[Tallos V12.10] @LOCALIZADOR -> ${code} (contato ${customerId}).`);
+        return { body, code };
+    }
+
+    let ultimoAvisoSemLocalizador = 0;
+    function avisarSemLocalizador(info) {
+        console.warn('[Tallos V12.10] Envio bloqueado: localizador do contato não encontrado.', info);
+        if (Date.now() - ultimoAvisoSemLocalizador < 3000) return;
+        ultimoAvisoSemLocalizador = Date.now();
+        setTimeout(() => {
+            try {
+                unsafeWindow.alert(
+                    info?.vazio
+                        ? '⚠️ Mensagem NÃO enviada: este contato está sem Código (localizador).\n\nPreencha o campo Código no perfil do contato ou tire o @LOCALIZADOR da mensagem.'
+                        : '⚠️ Mensagem NÃO enviada: não encontrei o localizador deste contato.\n\nRecarregue a página (F5) com a conversa aberta e envie de novo, ou tire o @LOCALIZADOR da mensagem.'
+                );
+            } catch {}
+        }, 0);
+    }
+
+    function instalarTrocaLocalizadorXHR() {
+        try {
+            const proto = unsafeWindow?.XMLHttpRequest?.prototype;
+            if (!proto || proto.__trocaLocalizadorV1210) return;
+            const originalOpen = proto.open;
+            const originalSend = proto.send;
+
+            proto.open = function(method, url, ...rest) {
+                try {
+                    this.__tallosReq = { method: String(method || 'GET').toUpperCase(), url: String(url || '') };
+                    if (/api\.tallos\.com\.br/i.test(String(url || '')) && !this.__tallosColhe) {
+                        this.__tallosColhe = true;
+                        this.addEventListener('load', () => {
+                            try {
+                                if (this.responseType === 'json') colherCodigos(this.response);
+                                else if (!this.responseType || this.responseType === 'text') colherCodigosDoTexto(this.responseText);
+                            } catch {}
+                        });
+                    }
+                } catch {}
+                return originalOpen.call(this, method, url, ...rest);
+            };
+
+            proto.send = function(body) {
+                try {
+                    const req = this.__tallosReq;
+                    if (req?.method === 'POST' && typeof body === 'string') {
+                        const troca = trocarVariaveisLocalizador(req.url, body);
+                        if (troca?.faltou) {
+                            avisarSemLocalizador(troca);
+                            // Não envia: simula erro de rede para a Tallos mostrar a falha.
+                            setTimeout(() => {
+                                try { this.dispatchEvent(new ProgressEvent('error')); } catch {}
+                                try { this.dispatchEvent(new ProgressEvent('loadend')); } catch {}
+                            }, 0);
+                            return;
+                        }
+                        if (troca) body = troca.body;
+                    }
+                } catch {}
+                return originalSend.call(this, body);
+            };
+
+            proto.__trocaLocalizadorV1210 = true;
         } catch {}
     }
 
@@ -518,6 +720,7 @@
         const install = () => {
             instalarCapturaFetchTallos();
             instalarCapturaXHRTallos();
+            instalarTrocaLocalizadorXHR();
         };
         const scan = () => {
             try {
@@ -710,84 +913,26 @@
                 telBruto = document.querySelectorAll('.coupon-issuer-info')[1].querySelectorAll('.lbl-value')[2]?.textContent || telBruto;
             }
 
-            // Telefone principal corrigido (0 / 55 / 9). Se o do bilhete não servir,
-            // usa o primeiro número válido do bilhete ou da pesquisa do cliente.
-            const telefones = candidatosTelefone(telBruto, normalizarLocalizador(localizador));
-            const telefone = telefones[0] || '';
+            let telefone = digits(telBruto);
+            if (telefone.length === 10 || telefone.length === 11) telefone = '55' + telefone;
 
-            const cpf = capturarCPF(telefone || digits(telBruto));
+            const cpf = capturarCPF(telefone);
 
             const faltando = [];
             if (!nomeRaw || !nomeRaw.trim()) faltando.push('nome');
             if (!locRaw || !locRaw.trim()) faltando.push('localizador');
 
-            return { nome, telefone, telefones, cpf, localizador, faltando };
+            return { nome, telefone, cpf, localizador, faltando };
         } catch (error) {
             console.error('[Tallos V12.8] Captura:', error);
             return null;
         }
     }
 
-    // Corrige o telefone antes de mandar para a Tallos:
-    // tira zeros da frente (0 85..., 0XX), põe o 55 e acrescenta o 9 em celular sem o 9.
-    // Ex.: "8496285201" -> "5584996285201" • "085 99999-9999" -> "5585999999999"
-    // Devolve '' quando não dá para montar um número com DDD.
-    function corrigirTelefone(value) {
-        let d = digits(value).replace(/^0+/, '');
-        if (d.startsWith('55') && (d.length === 12 || d.length === 13)) d = d.slice(2);
-        if (d.length === 10 && /[6-9]/.test(d[2])) d = d.slice(0, 2) + '9' + d.slice(2); // celular sem o 9
-        if (d.length !== 10 && d.length !== 11) return '';
-        if (!/^[1-9][1-9]/.test(d)) return ''; // DDD inválido
-        return '55' + d;
-    }
-
     function normalizarTelefoneManual(value) {
-        const corrigido = corrigirTelefone(value);
-        if (corrigido) return corrigido;
         let number = digits(value);
         if (!number.startsWith('55') && (number.length === 10 || number.length === 11)) number = '55' + number;
         return number;
-    }
-
-    // A Tallos recusou o número (formato inválido) -> tenta outro telefone.
-    function erroTelefoneInvalido(reason) {
-        const s = String(reason || '');
-        return /HTTP_400/.test(s) && /phone|telefone|number|numero|número/i.test(s);
-    }
-
-    // Telefones do próprio bilhete: passageiro e emissor.
-    function telefonesDoBilhete() {
-        const lista = [];
-        const tdTel = document.querySelectorAll('.card-coupon-area')[1]?.querySelectorAll('td')[4]?.textContent;
-        if (tdTel) lista.push(tdTel);
-        const emissores = document.querySelectorAll('.coupon-issuer-info');
-        if (emissores.length === 2 && emissores[1].querySelectorAll('label')[4]?.textContent === 'Telefone') {
-            const tel = emissores[1].querySelectorAll('.lbl-value')[2]?.textContent;
-            if (tel) lista.push(tel);
-        }
-        return lista;
-    }
-
-    // Telefones das outras reservas do mesmo cliente (coluna Telefone da pesquisa),
-    // já ordenados da reserva mais próxima em data para a mais distante.
-    function telefonesDaPesquisa(loc) {
-        if (!loc) return [];
-        const store = GM_getValue(KEY_STATUS_RESERVAS, {}) || {};
-        const tels = store[loc]?.telefones;
-        return Array.isArray(tels) ? tels : [];
-    }
-
-    // Lista final de números a tentar, sem repetidos (comparando já corrigidos).
-    function candidatosTelefone(principal, loc) {
-        const vistos = new Set();
-        const lista = [];
-        for (const bruto of [principal, ...telefonesDoBilhete(), ...telefonesDaPesquisa(loc)]) {
-            const tel = corrigirTelefone(bruto);
-            if (!tel || vistos.has(tel)) continue;
-            vistos.add(tel);
-            lista.push(tel);
-        }
-        return lista;
     }
 
     function telefoneValido(value) {
@@ -886,28 +1031,13 @@
             .filter(tag => typeof tag === 'string' && tag.trim());
     }
 
-    // Localizador lido do bilhete ('' se não foi lido da tela).
-    function localizadorDoBilhete(dados) {
-        if (dados?.faltando?.includes('localizador')) return '';
-        return normalizarLocalizador(dados?.localizador);
-    }
-
-    // Nome salvo na Tallos: "LOCALIZADOR Nome" (ex.: "1RJ33U Rodrigo Santos Domicio").
-    function nomeContatoTallos(dados) {
-        const nome = String(dados?.nome || '').trim();
-        const loc = localizadorDoBilhete(dados);
-        if (!loc) return nome;
-        if (nome.toUpperCase().startsWith(loc + ' ')) return nome; // já tem o prefixo
-        return `${loc} ${nome}`.trim();
-    }
-
     function payloadContato(dados, phone, tag, novo, existingContact = null) {
         const tags = novo
             ? [tag]
             : [...new Set([...tagsExistentes(existingContact), tag])];
 
         const payload = {
-            full_name: nomeContatoTallos(dados),
+            full_name: dados.nome,
             cel_phone: digits(phone),
             integration: ID_INTEGRACAO,
             description: `Passageiro exportado. Localizador: ${dados.localizador}`,
@@ -957,7 +1087,7 @@
             state: 'PENDING',
             createdAt: Date.now(),
             dados: {
-                nome: nomeContatoTallos(dados),
+                nome: String(dados?.nome || '').trim(),
                 telefone: digits(dados?.telefone || '')
             }
         });
@@ -1246,21 +1376,21 @@
     }
 
     // =========================================================
-    // TEMPLATE (Falha de transação — nameSync "1")
+    // TEMPLATE (Status da transação — nameSync "3011")
     // =========================================================
     function templatePayload(localizador) {
-        const preview = templatePreview(localizador);
+        const trocar = texto => String(texto).replace(RE_VAR_LOCALIZADOR, localizador);
         return {
             sent_by: 'operator',
-            message: preview,
-            templateTitleMessage: TEMPLATE.header,
+            message: trocar(TEMPLATE.preview),
+            templateTitleMessage: null,
             operator: String(getSessaoTallos()?.employeeId || ''),
             channel: 'whatsapp',
             templateMessage: {
                 idSync: TEMPLATE.idSync,
                 nameSync: TEMPLATE.nameSync,
-                params: templateParams(localizador),
-                preview,
+                params: TEMPLATE.params.map(item => ({ ...item, BUTTONS: trocar(item.BUTTONS) })),
+                preview: trocar(TEMPLATE.preview),
                 type: TEMPLATE.type,
                 relative_path: '',
                 original_name: '',
@@ -1271,8 +1401,10 @@
         };
     }
 
-    async function enviarTemplate(customerId, localizador) {
-        if (!localizador) throw new Error('TEMPLATE_SEM_LOCALIZADOR');
+    async function enviarTemplate(customerId, localizadorBruto) {
+        const localizador = localizadorParaTemplate(localizadorBruto);
+        if (!localizador) throw new Error('SEM_LOCALIZADOR_PARA_O_TEMPLATE');
+
         const response = await requestSessao({
             method: 'POST',
             url: `${TALLOS_API}/megasac-api/messages/customer/${encodeURIComponent(customerId)}/send`,
@@ -1610,61 +1742,6 @@
         }
     }
 
-    // Etapa 1 com troca de telefone:
-    // 1) tenta o telefone do bilhete (já corrigido com 0/55/9);
-    // 2) se a Tallos disser que o número é inválido, tenta o próximo telefone diferente
-    //    (emissor do bilhete, depois as outras reservas do cliente na pesquisa, da mais próxima);
-    // 3) se todos forem recusados, pede para colar o número e continua dali.
-    async function cadastrarComTelefones(dados, tag) {
-        const recusados = [];
-        const lista = [];
-        for (const t of [dados.telefone, ...(dados.telefones || [])]) {
-            const tel = corrigirTelefone(t) || (telefoneValido(t) ? digits(t) : '');
-            if (tel && !lista.includes(tel)) lista.push(tel);
-        }
-
-        const tentar = async (telefone, rotulo) => {
-            setStatus(`Cadastrando com ${rotulo} ${telefone}...`, 'busy');
-            const contato = await comSegundaTentativa(
-                1, 'Cadastrando',
-                () => garantirContato({ ...dados, telefone }, tag),
-                reason => !erroTelefoneInvalido(reason)
-            );
-            dados.telefone = telefone;
-            return contato;
-        };
-
-        for (let i = 0; i < lista.length; i++) {
-            try {
-                return await tentar(lista[i], i === 0 ? 'o telefone' : `o telefone alternativo ${i}`);
-            } catch (error) {
-                const reason = error?.message || String(error);
-                if (!erroTelefoneInvalido(reason)) throw error;
-                recusados.push(lista[i]);
-                console.warn(`[Tallos V12.11] Tallos recusou ${lista[i]}. Tentando o próximo telefone...`);
-                setStatus(`📵 Tallos recusou ${lista[i]}. Tentando outro telefone...`, 'busy');
-            }
-        }
-
-        // Nenhum número serviu: pede para colar e continua o mesmo envio.
-        while (true) {
-            setStatus(`📵 Tallos recusou: ${recusados.join(', ') || 'nenhum telefone no bilhete'}. Cole o número correto.`, 'error');
-            const colado = await pedirTelefone(
-                '📵 A Tallos recusou o telefone deste bilhete' +
-                (recusados.length ? ` (${recusados.join(', ')})` : '') + '.\n\n' +
-                'Cole o número correto do cliente para continuar o envio (Cancelar = parar):'
-            );
-            if (!colado) throw new Error(`TELEFONE_RECUSADO_PELA_TALLOS (${recusados.join(', ') || 'sem telefone'})`);
-            try {
-                return await tentar(colado, 'o número colado');
-            } catch (error) {
-                const reason = error?.message || String(error);
-                if (!erroTelefoneInvalido(reason)) throw error;
-                recusados.push(colado);
-            }
-        }
-    }
-
     // opcoes.auto = true quando chamado pela automação (sem alerta de sucesso).
     // Retorna true se o fluxo terminou com sucesso.
     async function executarCadastroEEnvio(opcoes = {}) {
@@ -1674,25 +1751,28 @@
         const selectAgente = document.getElementById('select-agente-tallos');
         const nomeSelecionado = selectAgente?.value || '';
         if (!nomeSelecionado) {
-            setStatus('⚠️ Selecione o operador do turno antes de continuar.', 'error');
+            if (!auto) alert('⚠️ Selecione o operador do turno antes de continuar.');
             return false;
         }
 
         if (!getSessaoTallos()) {
-            setStatus('⚠️ A Tallos não está conectada. Abra app.tallos.com.br logada e tente de novo.', 'error');
+            if (!auto) alert('⚠️ A Tallos não está com uma sessão conectada.\n\nAbra app.tallos.com.br, faça login e deixe a aba carregada. Depois tente novamente.');
             return false;
         }
 
         const dados = capturarDados();
         if (!dados) {
-            setStatus('⛔ Não foi possível capturar os dados desta reserva.', 'error');
+            if (!auto) alert('⛔ Não foi possível capturar os dados desta reserva.');
             return false;
         }
 
-        // Sem localizador não dá para montar o template nem o nome do contato.
-        if (dados.faltando?.includes('localizador')) {
-            setStatus('⛔ Não consegui ler o localizador da tela. Confira se a reserva está aberta.', 'error');
-            return false;
+        // Envio manual: avisa se não conseguiu ler nome/localizador da tela.
+        if (!auto && dados.faltando?.length) {
+            const seguir = confirm(
+                `⚠️ Não consegui ler da tela: ${dados.faltando.join(' e ')}.\n\n` +
+                `Confira se a reserva está aberta. Continuar mesmo assim?`
+            );
+            if (!seguir) return false;
         }
 
         if (!dados.telefone) {
@@ -1701,14 +1781,20 @@
                 dados.telefone = telefoneManualPendente.telefone;
             } else {
                 if (auto) return false;
-                const manual = await pedirTelefone('Telefone não encontrado. Cole abaixo o número do cliente:');
+                const manual = prompt('Telefone não encontrado. Cole abaixo o número do cliente:');
                 if (!manual) return false;
                 dados.telefone = normalizarTelefoneManual(manual);
             }
         }
 
         if (!telefoneValido(dados.telefone)) {
-            setStatus('⛔ Telefone inválido. O fluxo foi cancelado antes de acessar a Tallos.', 'error');
+            alert('⛔ Telefone inválido. O fluxo foi cancelado antes de acessar a Tallos.');
+            return false;
+        }
+
+        // O template "3011" leva o localizador: sem ele, nem começa.
+        if (!localizadorParaTemplate(dados.localizador)) {
+            if (!auto) alert('⛔ Não consegui ler o localizador do bilhete. O template precisa dele, então o fluxo foi cancelado.');
             return false;
         }
 
@@ -1728,7 +1814,15 @@
             setButton('1/4 • Cadastrando...', true);
             setStatus('Localizando ou atualizando o contato na Tallos...', 'busy');
 
-            const contact = await cadastrarComTelefones(dados, tag);
+            const contact = await comSegundaTentativa(
+                1, 'Cadastrando',
+                () => garantirContato(dados, tag)
+            );
+
+            // A aba da Tallos usa isso para trocar @LOCALIZADOR na conversa.
+            if (contact.customerId && dados.localizador && dados.localizador !== 'Desconhecido') {
+                guardarCodigosContato([[String(contact.customerId), String(dados.localizador).trim()]]);
+            }
 
             setEtapaPainel(2, 'busy');
             setButton('2/4 • Iniciando atendimento...', true);
@@ -1744,7 +1838,7 @@
             // conferência da resposta falhou — evita mandar o template 2x ao cliente.
             await comSegundaTentativa(
                 3, 'Enviando template',
-                () => enviarTemplate(contact.customerId, localizadorDoBilhete(dados)),
+                () => enviarTemplate(contact.customerId, dados.localizador),
                 reason => reason !== 'TEMPLATE_RESPOSTA_NAO_CONFIRMADA'
             );
 
@@ -1774,11 +1868,16 @@
 
             telefoneManualPendente = null;
 
-            setStatus(
-                `✅ Fluxo concluído • ${dados.nome} • ${contact.phone} • ${contact.action} • ` +
-                `template "${TEMPLATE.label}" enviado • fila ${transfer.department || NOME_DEPARTAMENTO} confirmada.`,
-                'ok'
-            );
+            if (!auto) {
+                alert(
+                    `✅ FLUXO CONCLUÍDO\n\n` +
+                    `Cliente: ${dados.nome}\n` +
+                    `Cadastro: ${contact.action}\n` +
+                    `Atendimento: iniciado\n` +
+                    `Template: ${TEMPLATE.label} enviado\n` +
+                    `Fila: ${transfer.department || NOME_DEPARTAMENTO} confirmada`
+                );
+            }
 
             setTimeout(() => setButton('📲 Cadastrar + enviar + fila', false), 1800);
             return true;
@@ -1798,8 +1897,14 @@
                 return false;
             }
 
-            setStatus(`⚠️ Fluxo interrompido na etapa ${etapaAtual || 1}: ${reason}. Nada avançou sem confirmação.`, 'error');
+            setStatus(`⚠️ Fluxo interrompido: ${reason}`, 'error');
             setButton('📲 Tentar novamente', false);
+
+            alert(
+                `⚠️ O fluxo foi interrompido com segurança.\n\n` +
+                `${reason}\n\n` +
+                `O script não avançou para a etapa seguinte sem confirmação.`
+            );
             return false;
         } finally {
             fluxoEmAndamento = false;
@@ -1860,8 +1965,7 @@
             // Coluna com o nome do passageiro/cliente (não confunde com "tipo de passageiro").
             let iNome = headers.findIndex(h => /\bnome\b/.test(h) && !/tipo/.test(h));
             if (iNome < 0) iNome = headers.findIndex(h => /^(passageiro|cliente)/.test(h));
-            const iTel = headers.findIndex(h => /^(telefone|celular|fone|contato)/.test(h));
-            if (iStatus >= 0 && iVenda >= 0) return { table, iStatus, iVenda, iLoc, iNome, iTel };
+            if (iStatus >= 0 && iVenda >= 0) return { table, iStatus, iVenda, iLoc, iNome };
         }
         return null;
     }
@@ -1881,8 +1985,7 @@
             data: parseDataBR(tds[info.iVenda].textContent),
             statusTexto: tds[info.iStatus].textContent.replace(/\s+/g, ' ').trim(),
             localizador: info.iLoc >= 0 ? tds[info.iLoc].textContent.trim() : '',
-            nome: info.iNome >= 0 && tds[info.iNome] ? tds[info.iNome].textContent.replace(/\s+/g, ' ').trim() : '',
-            telefone: info.iTel >= 0 && tds[info.iTel] ? tds[info.iTel].textContent.trim() : ''
+            nome: info.iNome >= 0 && tds[info.iNome] ? tds[info.iNome].textContent.replace(/\s+/g, ' ').trim() : ''
         }));
 
         let ultima = null;
@@ -1947,20 +2050,7 @@
                 if (!cliente && anterior?.porCliente && agora - Number(anterior.at || 0) < 60000) continue;
 
                 const ultima = ultimaPorGrupo.get(grupoDe(reg)) || reg;
-
-                // Telefones do mesmo cliente: primeiro o da própria reserva, depois
-                // os das outras reservas, da mais próxima em data para a mais distante.
-                const g = grupoDe(reg);
-                const telefones = [];
-                for (const outro of r.registros
-                    .filter(o => grupoDe(o) === g && o.telefone)
-                    .sort((a, b) => (a === reg ? -1 : b === reg ? 1 : Math.abs(a.data - reg.data) - Math.abs(b.data - reg.data)))) {
-                    const t = digits(outro.telefone);
-                    if (t && !telefones.includes(t)) telefones.push(t);
-                }
-
                 store[loc] = {
-                    telefones,
                     statusProprio: reg.statusTexto,
                     ultimaLoc: normalizarLocalizador(ultima.localizador),
                     ultimaStatus: ultima.statusTexto,
@@ -2428,30 +2518,21 @@
         setStatus('Não consegui fechar a aba automaticamente. Feche com Ctrl+W.', 'error');
     }
 
-    // Caixa para colar o telefone (sem alert). Devolve o número corrigido ou null se cancelar.
-    // Número inválido: pede de novo, avisando dentro da própria caixa.
-    async function pedirTelefone(mensagem) {
-        let aviso = '';
-        while (true) {
-            // Abas em segundo plano não mostram o prompt; espera a aba ficar visível.
-            while (document.hidden) await sleep(500);
-            const valor = prompt(aviso + mensagem);
-            if (valor == null || !String(valor).trim()) return null;
-            const numero = normalizarTelefoneManual(valor);
-            if (telefoneValido(numero)) return numero;
-            aviso = `⛔ "${valor}" não é um telefone válido. Cole novamente.\n\n`;
-            await sleep(200);
-        }
-    }
-
     // Repete o pedido até alguém colar um telefone válido.
     async function pedirTelefoneAteColar() {
         while (true) {
-            const numero = await pedirTelefone(
+            // Abas em segundo plano não mostram o prompt; espera a aba ficar visível.
+            while (document.hidden) await sleep(500);
+
+            const valor = prompt(
                 '⚠️ Telefone não encontrado neste bilhete.\n\n' +
                 'Cole o número do cliente. Depois clique em "Cadastrar + enviar + fila" para enviar manualmente.'
             );
-            if (numero) return numero;
+            if (valor) {
+                const numero = normalizarTelefoneManual(valor);
+                if (telefoneValido(numero)) return numero;
+                alert('⛔ Telefone inválido. Cole novamente.');
+            }
             await sleep(400);
         }
     }
@@ -2784,7 +2865,7 @@
                     <div class="sbv12-logo">T</div>
                     <div class="sbv12-title">
                         <b>SMART BUS → TALLOS</b>
-                        <span>V12.11.0 • pesquisa + automático • fila</span>
+                        <span>V12.11.2 • pesquisa + automático • fila</span>
                     </div>
                 </div>
                 <button class="sbv12-collapse" type="button" title="Minimizar painel">${container.dataset.collapsed === '1' ? '+' : '−'}</button>
